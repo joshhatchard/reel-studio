@@ -43,7 +43,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
         <Route path="ideas" element={<IdeasPage />} />
-        <Route path="reels" element={<Navigate to="/reels/idea" replace />} />
+        <Route path="reels" element={<Navigate to="/reels/script" replace />} />
         <Route path="reels/:stage" element={<ReelStagePage />} />
         <Route path="references" element={<ReferencesPage />} />
         <Route path="library" element={<LibraryPage />} />

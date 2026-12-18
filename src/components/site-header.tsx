@@ -29,7 +29,7 @@ function useCrumbs(): Crumb[] {
   const crumbs: Crumb[] = [{ label: section.group }]
   const stage = pathname.startsWith("/reels/") ? findStage(pathname.split("/")[2]) : undefined
   if (stage) {
-    crumbs.push({ label: section.title, to: "/reels/idea" }, { label: stage.title, mobile: true })
+    crumbs.push({ label: section.title, to: "/reels/script" }, { label: stage.title, mobile: true })
   } else {
     crumbs.push({ label: section.title, mobile: true })
   }

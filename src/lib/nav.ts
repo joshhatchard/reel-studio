@@ -8,7 +8,6 @@ import {
   HouseIcon,
   LayersIcon,
   LibraryBigIcon,
-  LightbulbIcon,
   ListChecksIcon,
   MicIcon,
   PackageCheckIcon,
@@ -37,7 +36,6 @@ export type ReelStage = {
 }
 
 export const REEL_STAGES: ReelStage[] = [
-  { slug: "idea", title: "Idea", icon: LightbulbIcon },
   { slug: "script", title: "Script", icon: PenLineIcon },
   { slug: "voice", title: "Voice", icon: MicIcon },
   { slug: "storyboard", title: "Storyboard", icon: LayersIcon },

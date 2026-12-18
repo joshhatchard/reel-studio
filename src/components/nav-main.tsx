@@ -55,7 +55,7 @@ function ReelsItem({ item, pathname, isActive }: { item: NavItem; pathname: stri
     <Collapsible asChild defaultOpen className="group/collapsible">
       <SidebarMenuItem>
         <SidebarMenuButton asChild tooltip={item.title} isActive={isActive} className={ACTIVE}>
-          <NavAnchor to="/reels/idea">
+          <NavAnchor to="/reels/script">
             <item.icon />
             <span>{item.title}</span>
           </NavAnchor>

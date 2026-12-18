@@ -78,7 +78,7 @@ function CommandMenu({ open, setOpen }: CommandMenuContextValue) {
               <CommandItem
                 key={item.url}
                 value={`${item.title} ${item.description}`}
-                onSelect={() => run(() => navigate(item.url === "/reels" ? "/reels/idea" : item.url))}
+                onSelect={() => run(() => navigate(item.url === "/reels" ? "/reels/script" : item.url))}
               >
                 <item.icon />
                 <span>{item.title}</span>
