@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ArrowRightIcon, CheckIcon, CircleAlertIcon, PinIcon, SparklesIcon, Trash2Icon } from "lucide-react"
+import { ArrowRightIcon, CheckIcon, CircleAlertIcon, FilmIcon, PinIcon, SparklesIcon, Trash2Icon } from "lucide-react"
 
 import {
   AlertDialog,
@@ -19,7 +19,6 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { IDEA_STATUSES, type Idea, type IdeaInput, type IdeaStatus } from "@/lib/api"
 import { cn } from "@/lib/utils"
@@ -35,12 +34,14 @@ export function IdeaEditor({
   onClose,
   onSave,
   onDelete,
+  onSend,
 }: {
   idea: Idea | null
   allTags: string[]
   onClose: () => void
   onSave: (id: number, patch: IdeaInput) => Promise<Idea | null>
   onDelete: (idea: Idea) => Promise<boolean>
+  onSend: (idea: Idea) => Promise<void>
 }) {
   const isMobile = useIsMobile()
   return (
@@ -56,7 +57,9 @@ export function IdeaEditor({
           if (isMobile) e.preventDefault()
         }}
       >
-        {idea && <EditorBody key={idea.id} idea={idea} allTags={allTags} onSave={onSave} onDelete={onDelete} onClose={onClose} />}
+        {idea && (
+          <EditorBody key={idea.id} idea={idea} allTags={allTags} onSave={onSave} onDelete={onDelete} onSend={onSend} onClose={onClose} />
+        )}
       </SheetContent>
     </Sheet>
   )
@@ -67,12 +70,14 @@ function EditorBody({
   allTags,
   onSave,
   onDelete,
+  onSend,
   onClose,
 }: {
   idea: Idea
   allTags: string[]
   onSave: (id: number, patch: IdeaInput) => Promise<Idea | null>
   onDelete: (idea: Idea) => Promise<boolean>
+  onSend: (idea: Idea) => Promise<void>
   onClose: () => void
 }) {
   const [title, setTitle] = React.useState(idea.title)
@@ -82,9 +87,7 @@ function EditorBody({
   const [pinned, setPinned] = React.useState(idea.pinned)
   const [saveState, setSaveState] = React.useState<SaveState>("idle")
   const [confirmDelete, setConfirmDelete] = React.useState(false)
-  // Controlled so it closes on pointer leave; inside the modal sheet Radix can miss that and the open
-  // tooltip would then swallow the first Esc meant for the sheet.
-  const [tipOpen, setTipOpen] = React.useState(false)
+  const [sending, setSending] = React.useState(false)
   const pending = React.useRef<IdeaInput>({})
   const timer = React.useRef<number | undefined>(undefined)
   const inflight = React.useRef(0)
@@ -227,17 +230,22 @@ function EditorBody({
           <Trash2Icon />
           Delete
         </Button>
-        <Tooltip open={tipOpen} onOpenChange={setTipOpen}>
-          <TooltipTrigger asChild>
-            <span tabIndex={0} onPointerLeave={() => setTipOpen(false)} className="ml-auto rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-              <Button disabled className="pointer-events-none">
-                Send to script
-                <ArrowRightIcon />
-              </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>Script is not built yet</TooltipContent>
-        </Tooltip>
+        <Button
+          className="ml-auto"
+          variant={idea.reel_id ? "outline" : "default"}
+          disabled={sending}
+          data-testid="editor-send-to-script"
+          onClick={async () => {
+            setSending(true)
+            await flush()
+            await onSend(idea)
+            setSending(false)
+          }}
+        >
+          {sending ? <Spinner /> : idea.reel_id ? <FilmIcon /> : null}
+          {idea.reel_id ? "Open reel" : "Send to script"}
+          {!idea.reel_id && !sending && <ArrowRightIcon />}
+        </Button>
       </SheetFooter>
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>

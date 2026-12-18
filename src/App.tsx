@@ -1,4 +1,4 @@
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router"
+import { Outlet, Route, Routes } from "react-router"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { CommandMenuProvider } from "@/components/command-menu"
@@ -7,7 +7,8 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { HomePage } from "@/pages/home"
 import { IdeasPage } from "@/pages/ideas"
 import { NotFoundPage } from "@/pages/not-found"
-import { ReelStagePage } from "@/pages/reels"
+import { ReelIndexRedirect, ReelWorkspacePage } from "@/pages/reel-workspace"
+import { ReelsPage } from "@/pages/reels"
 import { JobsPage, LibraryPage, PerformancePage, PlaybookPage, ReferencesPage } from "@/pages/sections"
 import { SettingsPage } from "@/pages/settings"
 
@@ -17,8 +18,6 @@ function sidebarDefaultOpen() {
 }
 
 function Layout() {
-  const { pathname } = useLocation()
-  const fullBleed = pathname.startsWith("/reels")
   return (
     <SidebarProvider
       defaultOpen={sidebarDefaultOpen()}
@@ -28,7 +27,7 @@ function Layout() {
         <AppSidebar />
         <SidebarInset className="h-svh min-w-0 overflow-hidden">
           <SiteHeader />
-          <div className={fullBleed ? "min-h-0 flex-1" : "min-h-0 flex-1 overflow-y-auto"}>
+          <div className="min-h-0 flex-1 overflow-y-auto">
             <Outlet />
           </div>
         </SidebarInset>
@@ -43,8 +42,9 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
         <Route path="ideas" element={<IdeasPage />} />
-        <Route path="reels" element={<Navigate to="/reels/script" replace />} />
-        <Route path="reels/:stage" element={<ReelStagePage />} />
+        <Route path="reels" element={<ReelsPage />} />
+        <Route path="reels/:id" element={<ReelIndexRedirect />} />
+        <Route path="reels/:id/:stage" element={<ReelWorkspacePage />} />
         <Route path="references" element={<ReferencesPage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="performance" element={<PerformancePage />} />

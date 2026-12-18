@@ -18,18 +18,22 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useCurrentReelTitle } from "@/components/reels/meta"
 import { MOD_KEY, findSection, findStage } from "@/lib/nav"
 
-type Crumb = { label: string; to?: string; mobile?: boolean }
+type Crumb = { label: string; to?: string; mobile?: boolean; key?: string }
 
 function useCrumbs(): Crumb[] {
   const { pathname } = useLocation()
+  const reelTitle = useCurrentReelTitle()
   const section = findSection(pathname)
   if (!section) return [{ label: "Not found", mobile: true }]
   const crumbs: Crumb[] = [{ label: section.group }]
-  const stage = pathname.startsWith("/reels/") ? findStage(pathname.split("/")[2]) : undefined
-  if (stage) {
-    crumbs.push({ label: section.title, to: "/reels/script" }, { label: stage.title, mobile: true })
+  const [, root, id, slug] = pathname.split("/")
+  if (root === "reels" && id) {
+    const stage = findStage(slug)
+    crumbs.push({ label: section.title, to: "/reels", mobile: true }, { label: reelTitle ?? "Reel", key: "reel" })
+    if (stage) crumbs.push({ label: stage.title })
   } else {
     crumbs.push({ label: section.title, mobile: true })
   }
@@ -51,7 +55,7 @@ export function SiteHeader() {
               const last = i === crumbs.length - 1
               const hide = c.mobile ? "" : "hidden md:inline-flex"
               return (
-                <Fragment key={c.label}>
+                <Fragment key={c.key ?? c.label}>
                   {i > 0 && <BreadcrumbSeparator className={c.mobile && crumbs[i - 1].mobile ? "" : "hidden md:block"} />}
                   <BreadcrumbItem className={`${hide} min-w-0`}>
                     {last ? (

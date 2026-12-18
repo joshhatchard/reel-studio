@@ -1,0 +1,21 @@
+Build a SCAFFOLD ONLY of a new web app called "Reel Engine" in ~/Desktop/ReelEngine (new git repo, no push). It is the shell around an existing app (Reel Studio, a separate Python app at http://<host>:8765). Josh wants empty tabs now and polish. No real features, no backend, no fake data beyond clearly marked placeholders.
+
+Stack: Vite + React + TypeScript + Tailwind CSS v4 + shadcn/ui (initialise with the shadcn CLI, `npx shadcn@latest init`, and add components via the CLI: sidebar, button, separator, tooltip, breadcrumb, badge, card, skeleton, input, dropdown-menu, avatar, sheet, scroll-area, collapsible, command). react-router for routes. lucide-react icons. Dark theme by default with a light toggle, green accent (#22C55E as the primary). Font: Geist or Inter via @fontsource. No emoji, no em dashes in any copy. Node is at /usr/local/bin (add to PATH). If the shadcn CLI cannot reach the network, say so and stop, do not hand write fake shadcn components.
+
+Layout (Figma style): the shadcn Sidebar component, collapsible to icons (cmd+b toggles), left side. Header bar with sidebar trigger, breadcrumb, a command palette button (cmd+k, jumps between sections), and a small status badge area (placeholder "Mac: unknown"). Sidebar groups and items in this exact order:
+- Make: Home, Ideas, Reels
+- Know: References, Library
+- Learn: Performance, Playbook
+- System: Jobs, Settings
+Sidebar footer: a small user block ("Josh") and a collapse button. Sidebar header: logo mark and "Reel Engine".
+Reels item has sub items: Idea, Script, Voice, Storyboard, Render, Compare, Export (collapsible, routes /reels/:stage). Each page is an EMPTY STATE done well: page title, one line description of what the section will do (from the plan below), a centered illustration-free empty card with an icon, "Coming soon" badge and a muted line, plus a skeleton preview of the future layout (cards/table skeletons) so it looks designed, not blank. Home has a skeleton dashboard (4 stat cards, a "Needs your approval" list, an "In progress" strip, all skeleton) .
+The Reels section pages render an iframe of Reel Studio (URL from env VITE_REELSTUDIO_URL, default `${location.protocol}//${location.hostname}:8765/`) inside the content area with a thin toolbar (open in new tab) and a graceful fallback card if it fails to load; the iframe fills the viewport height. Verify that Reel Studio can be framed (check its response headers for X-Frame-Options or CSP frame-ancestors on the Reel Studio repo at ~/Desktop/ReelStudio and, if it blocks framing, report that rather than changing it).
+
+Section descriptions:
+Home: what needs your approval and what is rendering. Ideas: inbox of reel ideas you can promote to a reel. Reels: make a reel stage by stage. References: reels you want to copy the feel of. Library: voices, cast, brand and end cards. Performance: how posted reels did. Playbook: rules learned from your edits. Jobs: every voice, render and generation task. Settings: keys, workers and health.
+
+Quality bar: spacing and type scale consistent, hover and focus states, active item highlighted, keyboard navigation works, mobile (390px) uses the Sheet drawer sidebar with a working trigger, no horizontal scroll, no console errors. Responsive to 1440.
+
+Also: README with run and build instructions, `npm run build` output in dist/, a tiny `serve.py` (stdlib only) that serves dist/ with SPA fallback on a port from $PORT (default 8766) bound to 0.0.0.0. Verify with the real build: `npm run build` passes with zero TS errors, and take screenshots with Playwright (install it, chromium) at 1440 and 390 of Home, Ideas, a Reels stage and the collapsed sidebar; LOOK at the screenshots and fix visual problems until polished (check alignment, contrast, truncation). Commit. Keep the final report to ten lines.
+
+Do NOT use the Vercel AI SDK or any chat panel. Josh wants shadcn/ui only, used fully: start from the official shadcn blocks via the CLI (for example `npx shadcn@latest add sidebar-07` or the closest sidebar block with collapsible groups, plus dashboard-01 style cards for the Home skeleton) rather than building layouts from raw primitives, and use shadcn components (Empty, Spinner, Kbd, Field, Item, Table, Tabs, Sonner toasts, Resizable, Switch, Dialog) wherever they fit. Add a theme toggle with the shadcn dark mode pattern.

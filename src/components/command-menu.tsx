@@ -1,4 +1,5 @@
-import { MonitorIcon, MoonIcon, PanelLeftIcon, SunIcon } from "lucide-react"
+import { FilmIcon, MonitorIcon, MoonIcon, PanelLeftIcon, PlusIcon, SunIcon } from "lucide-react"
+import { toast } from "sonner"
 import * as React from "react"
 import { useNavigate } from "react-router"
 
@@ -15,7 +16,8 @@ import {
   CommandShortcut,
 } from "@/components/ui/command"
 import { useSidebar } from "@/components/ui/sidebar"
-import { MOD_KEY, NAV_GROUPS, REEL_STAGES } from "@/lib/nav"
+import { api, type Reel } from "@/lib/api"
+import { MOD_KEY, NAV_GROUPS } from "@/lib/nav"
 
 type CommandMenuContextValue = { open: boolean; setOpen: React.Dispatch<React.SetStateAction<boolean>> }
 
@@ -54,6 +56,21 @@ function CommandMenu({ open, setOpen }: CommandMenuContextValue) {
   const navigate = useNavigate()
   const { setTheme } = useTheme()
   const { toggleSidebar, isMobile } = useSidebar()
+  const [reels, setReels] = React.useState<Reel[]>([])
+
+  React.useEffect(() => {
+    if (!open) return
+    api.listReels().then(setReels, () => setReels([]))
+  }, [open])
+
+  const newReel = async () => {
+    try {
+      const reel = await api.createReel()
+      navigate(`/reels/${reel.id}/script`)
+    } catch (e) {
+      toast.error("Could not create a reel", { description: (e as Error).message })
+    }
+  }
 
   const run = (fn: () => void) => {
     setOpen(false)
@@ -78,7 +95,7 @@ function CommandMenu({ open, setOpen }: CommandMenuContextValue) {
               <CommandItem
                 key={item.url}
                 value={`${item.title} ${item.description}`}
-                onSelect={() => run(() => navigate(item.url === "/reels" ? "/reels/script" : item.url))}
+                onSelect={() => run(() => navigate(item.url))}
               >
                 <item.icon />
                 <span>{item.title}</span>
@@ -90,16 +107,19 @@ function CommandMenu({ open, setOpen }: CommandMenuContextValue) {
           </CommandGroup>
         ))}
         <CommandSeparator />
-        <CommandGroup heading="Reel stages">
-          {REEL_STAGES.map((stage, i) => (
+        <CommandGroup heading="Reels">
+          <CommandItem value="New reel create" onSelect={() => run(() => void newReel())}>
+            <PlusIcon />
+            <span>New reel</span>
+          </CommandItem>
+          {reels.slice(0, 8).map((reel) => (
             <CommandItem
-              key={stage.slug}
-              value={`Reel stage ${stage.title}`}
-              onSelect={() => run(() => navigate(`/reels/${stage.slug}`))}
+              key={reel.id}
+              value={`Reel ${reel.id} ${reel.title}`}
+              onSelect={() => run(() => navigate(`/reels/${reel.id}/script`))}
             >
-              <stage.icon />
-              <span>{stage.title}</span>
-              <CommandShortcut>Stage {i + 1}</CommandShortcut>
+              <FilmIcon />
+              <span className="truncate">{reel.title}</span>
             </CommandItem>
           ))}
         </CommandGroup>

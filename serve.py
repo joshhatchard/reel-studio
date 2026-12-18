@@ -5,7 +5,7 @@
     ENGINE_DB=/tmp/test.db PORT=9001 python3 serve.py
 
 Serves dist/ with SPA fallback (paths without a file extension get index.html so client
-routes like /reels/script work on refresh) and a JSON API under /api backed by SQLite at
+routes like /reels/3/script work on refresh) and a JSON API under /api backed by SQLite at
 data/engine.db. Binds 0.0.0.0 on $PORT (default 8766).
 
 To add a table for a new section, append a statement to MIGRATIONS. Each one runs once,
@@ -30,6 +30,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+import script_prompt
+
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 DEFAULT_DB = ROOT / "data" / "engine.db"
@@ -53,6 +55,30 @@ MIGRATIONS: list[tuple[str, str]] = [
             updated_at TEXT NOT NULL
         );
         CREATE INDEX ideas_status ON ideas(status);
+        """,
+    ),
+    (
+        "002_reels",
+        """
+        ALTER TABLE ideas ADD COLUMN reel_id INTEGER;
+        CREATE TABLE reels (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            idea_id INTEGER,
+            brief TEXT NOT NULL DEFAULT '',
+            stages TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE script_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            reel_id INTEGER NOT NULL,
+            text TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT 'manual',
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX script_versions_reel ON script_versions(reel_id, id);
         """,
     ),
 ]
@@ -114,6 +140,7 @@ def row_to_idea(r: dict) -> dict:
         "pinned": bool(r["pinned"]),
         "source": r["source"],
         "batch": r["batch"],
+        "reel_id": r.get("reel_id"),
         "created_at": r["created_at"],
         "updated_at": r["updated_at"],
     }
@@ -402,13 +429,367 @@ class Generator:
         return {"batch": batch, "ideas": created}
 
 
+# --------------------------------------------------------------------------- reels and scripts
+
+STAGES = ("script", "voice", "storyboard", "render", "compare", "export")
+STAGE_STATES = ("empty", "draft", "done")
+SCRIPT_SOURCES = ("ai_generate", "ai_edit", "manual")
+SCRIPT_MAX, BRIEF_MAX, INSTRUCTION_MAX = 20_000, 5000, 1000
+COALESCE_SECONDS = 120  # rapid manual saves within this window update one version instead of adding
+
+
+def parse_iso(ts: str) -> datetime:
+    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def clean_text(v, field: str, limit: int) -> str:
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        raise ApiError(400, f"{field} must be a string", field)
+    if len(v) > limit:
+        raise ApiError(400, f"{field} must be at most {limit} characters", field)
+    return v
+
+
+def normalise_script(text: str) -> str:
+    """Trim each line's right edge and the script's ends; keep inner blank lines as the user typed them."""
+    return "\n".join(ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n")).strip("\n")
+
+
+def default_stages() -> dict:
+    return {s: "empty" for s in STAGES}
+
+
+def row_to_version(r: dict) -> dict:
+    return {k: r[k] for k in ("id", "reel_id", "text", "source", "note", "created_at")} | {
+        "stats": script_prompt.script_stats(r["text"])
+    }
+
+
+class Reels:
+    FIELDS = ("title", "brief", "stages")
+
+    def __init__(self, db: Database, jobs: "ScriptJobs | None" = None):
+        self.db = db
+        self.jobs = jobs
+
+    # ---- reads
+    def _latest(self, reel_id: int) -> dict | None:
+        rows = self.db.query("SELECT * FROM script_versions WHERE reel_id=? ORDER BY id DESC LIMIT 1", (reel_id,))
+        return rows[0] if rows else None
+
+    def _serialise(self, r: dict, latest: dict | None) -> dict:
+        text = latest["text"] if latest else ""
+        first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+        stages = default_stages() | json.loads(r["stages"] or "{}")
+        return {
+            "id": r["id"],
+            "title": r["title"],
+            "idea_id": r["idea_id"],
+            "brief": r["brief"],
+            "stages": stages,
+            "first_line": first,
+            "script_stats": script_prompt.script_stats(text),
+            "script_status": self.jobs.status(r["id"]) if self.jobs else {"status": "idle"},
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+
+    def list(self) -> list[dict]:
+        rows = self.db.query("SELECT * FROM reels ORDER BY updated_at DESC, id DESC")
+        latest = {
+            v["reel_id"]: v
+            for v in self.db.query(
+                "SELECT * FROM script_versions WHERE id IN (SELECT MAX(id) FROM script_versions GROUP BY reel_id)"
+            )
+        }
+        return [self._serialise(r, latest.get(r["id"])) for r in rows]
+
+    def row(self, reel_id: int) -> dict:
+        rows = self.db.query("SELECT * FROM reels WHERE id=?", (reel_id,))
+        if not rows:
+            raise ApiError(404, f"reel {reel_id} not found")
+        return rows[0]
+
+    def get(self, reel_id: int) -> dict:
+        return self._serialise(self.row(reel_id), self._latest(reel_id))
+
+    # ---- writes
+    def _clean_stages(self, v, current: dict) -> dict:
+        if not isinstance(v, dict):
+            raise ApiError(400, "stages must be an object", "stages")
+        out = dict(current)
+        for k, state in v.items():
+            if k not in STAGES:
+                raise ApiError(400, f"unknown stage: {k}", "stages")
+            out[k] = clean_choice(state, "stages", STAGE_STATES)
+        return out
+
+    def create(self, body=None, idea_id: int | None = None) -> dict:
+        body = body or {}
+        if not isinstance(body, dict):
+            raise ApiError(400, "body must be a JSON object")
+        unknown = set(body) - {"title", "brief"}
+        if unknown:
+            raise ApiError(400, f"unknown field: {sorted(unknown)[0]}", sorted(unknown)[0])
+        title = clean_title(body["title"]) if "title" in body else "Untitled reel"
+        brief = clean_text(body.get("brief"), "brief", BRIEF_MAX).strip()
+        ts = now_iso()
+        new_id = self.db.execute(
+            "INSERT INTO reels (title, idea_id, brief, stages, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+            (title, idea_id, brief, json.dumps(default_stages()), ts, ts),
+        )
+        return self.get(new_id)
+
+    def update(self, reel_id: int, body) -> dict:
+        r = self.row(reel_id)
+        if not isinstance(body, dict) or not body:
+            raise ApiError(400, "body must be a JSON object with at least one field")
+        unknown = set(body) - set(self.FIELDS)
+        if unknown:
+            raise ApiError(400, f"unknown field: {sorted(unknown)[0]}", sorted(unknown)[0])
+        sets: dict[str, object] = {}
+        if "title" in body:
+            sets["title"] = clean_title(body["title"])
+        if "brief" in body:
+            sets["brief"] = clean_text(body["brief"], "brief", BRIEF_MAX).strip()
+        if "stages" in body:
+            current = default_stages() | json.loads(r["stages"] or "{}")
+            sets["stages"] = json.dumps(self._clean_stages(body["stages"], current))
+        sets["updated_at"] = now_iso()
+        cols = ", ".join(f"{k}=?" for k in sets)
+        self.db.execute(f"UPDATE reels SET {cols} WHERE id=?", (*sets.values(), reel_id))
+        return self.get(reel_id)
+
+    def delete(self, reel_id: int) -> None:
+        self.row(reel_id)
+        self.db.execute("DELETE FROM script_versions WHERE reel_id=?", (reel_id,))
+        self.db.execute("UPDATE ideas SET reel_id=NULL WHERE reel_id=?", (reel_id,))
+        self.db.execute("DELETE FROM reels WHERE id=?", (reel_id,))
+
+    def duplicate(self, reel_id: int) -> dict:
+        r = self.row(reel_id)
+        latest = self._latest(reel_id)
+        title = r["title"] if len(r["title"]) > TITLE_MAX - 5 else f"{r['title']} copy"
+        ts = now_iso()
+        new_id = self.db.execute(
+            "INSERT INTO reels (title, idea_id, brief, stages, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+            (title, None, r["brief"], r["stages"], ts, ts),
+        )
+        if latest:
+            self.db.execute(
+                "INSERT INTO script_versions (reel_id, text, source, note, created_at) VALUES (?,?,?,?,?)",
+                (new_id, latest["text"], "manual", "Duplicated from " + r["title"], ts),
+            )
+        return self.get(new_id)
+
+    def touch(self, reel_id: int, script_text: str | None = None) -> None:
+        """Bump updated_at; keep the script stage in step with whether there is any text."""
+        r = self.row(reel_id)
+        stages = default_stages() | json.loads(r["stages"] or "{}")
+        if script_text is not None:
+            if not script_text.strip():
+                stages["script"] = "empty"
+            elif stages["script"] == "empty":
+                stages["script"] = "draft"
+        self.db.execute("UPDATE reels SET stages=?, updated_at=? WHERE id=?", (json.dumps(stages), now_iso(), reel_id))
+
+    # ---- script versions
+    def script(self, reel_id: int) -> dict:
+        self.row(reel_id)
+        latest = self._latest(reel_id)
+        text = latest["text"] if latest else ""
+        return {
+            "reel_id": reel_id,
+            "text": text,
+            "version": row_to_version(latest) if latest else None,
+            "stats": script_prompt.script_stats(text),
+            "status": self.jobs.status(reel_id) if self.jobs else {"status": "idle"},
+        }
+
+    def versions(self, reel_id: int) -> list[dict]:
+        self.row(reel_id)
+        rows = self.db.query("SELECT * FROM script_versions WHERE reel_id=? ORDER BY id DESC LIMIT 200", (reel_id,))
+        return [row_to_version(r) for r in rows]
+
+    def add_version(self, reel_id: int, text: str, source: str, note: str = "") -> dict:
+        new_id = self.db.execute(
+            "INSERT INTO script_versions (reel_id, text, source, note, created_at) VALUES (?,?,?,?,?)",
+            (reel_id, text, source, note, now_iso()),
+        )
+        self.touch(reel_id, text)
+        return row_to_version(self.db.query("SELECT * FROM script_versions WHERE id=?", (new_id,))[0])
+
+    def save_script(self, reel_id: int, body) -> dict:
+        """Autosave. A manual save within COALESCE_SECONDS of the last plain manual version updates it."""
+        self.row(reel_id)
+        if not isinstance(body, dict) or "text" not in body:
+            raise ApiError(400, "body must be a JSON object with text", "text")
+        text = normalise_script(clean_text(body["text"], "text", SCRIPT_MAX))
+        latest = self._latest(reel_id)
+        if (latest and latest["text"] == text) or (not latest and not text):
+            return {**self.script(reel_id), "coalesced": False, "changed": False}
+        age = (datetime.now(timezone.utc) - parse_iso(latest["created_at"])).total_seconds() if latest else None
+        # Notes mark versions that should stay as they are (restores, duplicates), so typing starts a new one.
+        coalesce = bool(latest and latest["source"] == "manual" and not latest["note"] and age < COALESCE_SECONDS)
+        if coalesce:
+            self.db.execute("UPDATE script_versions SET text=? WHERE id=?", (text, latest["id"]))
+            self.touch(reel_id, text)
+        else:
+            self.add_version(reel_id, text, "manual")
+        return {**self.script(reel_id), "coalesced": coalesce, "changed": True}
+
+    def restore(self, reel_id: int, body) -> dict:
+        self.row(reel_id)
+        vid = body.get("version_id") if isinstance(body, dict) else None
+        if isinstance(vid, bool) or not isinstance(vid, int):
+            raise ApiError(400, "version_id must be a number", "version_id")
+        rows = self.db.query("SELECT * FROM script_versions WHERE id=? AND reel_id=?", (vid, reel_id))
+        if not rows:
+            raise ApiError(404, f"version {vid} not found for reel {reel_id}")
+        old = rows[0]
+        latest = self._latest(reel_id)
+        if latest and latest["id"] != old["id"]:
+            when = parse_iso(old["created_at"]).astimezone().strftime("%d %b %H:%M")
+            self.add_version(reel_id, old["text"], "manual", f"Restored version from {when}")
+        return self.script(reel_id)
+
+
+SCRIPT_TIMEOUT = 120.0
+OFFLINE_MESSAGE = "Mac is offline. Wake the Mac or check ssh mac, then retry."
+
+
+class ScriptJobs:
+    """Script generation in background threads, revisions inline. One retry on an unusable reply."""
+
+    def __init__(self, db: Database, runner: Runner, timeout: float = SCRIPT_TIMEOUT):
+        self.db = db
+        self.runner = runner
+        self.timeout = timeout
+        self.reels = Reels(db, self)
+        self.lock = threading.Lock()
+        self.state: dict[int, dict] = {}
+        self.threads: dict[int, threading.Thread] = {}
+
+    def status(self, reel_id: int) -> dict:
+        with self.lock:
+            return dict(self.state.get(reel_id) or {"status": "idle"})
+
+    def _set(self, reel_id: int, **state) -> None:
+        with self.lock:
+            if state.get("status") == "idle":
+                self.state.pop(reel_id, None)
+            else:
+                self.state[reel_id] = state
+
+    def busy(self, reel_id: int) -> bool:
+        return self.status(reel_id)["status"] == "generating"
+
+    def _run_validated(self, prompt: str) -> str:
+        """Call Claude, validate, and retry once with the reason if the reply is unusable."""
+        reply = self.runner(prompt, self.timeout)
+        try:
+            return script_prompt.parse_script_reply(reply)
+        except script_prompt.BadScript as first:
+            reply = self.runner(prompt + script_prompt.retry_note(str(first)), self.timeout)
+            try:
+                return script_prompt.parse_script_reply(reply)
+            except script_prompt.BadScript as second:
+                raise ClaudeFailed(f"Claude's script was not usable ({second})") from second
+
+    # ---- generate (background)
+    def start_generate(self, reel_id: int) -> dict:
+        r = self.reels.row(reel_id)
+        with self.lock:
+            if (self.state.get(reel_id) or {}).get("status") == "generating":
+                raise ApiError(409, "a script is already being generated for this reel")
+            self.state[reel_id] = {"status": "generating", "started_at": now_iso()}
+        prompt = script_prompt.build_generate_prompt(r["brief"], r["title"])
+        t = threading.Thread(target=self._generate, args=(reel_id, prompt), daemon=True, name=f"script-{reel_id}")
+        self.threads[reel_id] = t
+        t.start()
+        return self.status(reel_id)
+
+    def _generate(self, reel_id: int, prompt: str) -> None:
+        try:
+            text = self._run_validated(prompt)
+            try:
+                self.reels.row(reel_id)
+            except ApiError:
+                return self._set(reel_id, status="idle")  # deleted while generating
+            self.reels.add_version(reel_id, text, "ai_generate", "Generated from the brief")
+            self._set(reel_id, status="idle")
+        except MacOffline:
+            self._set(reel_id, status="failed", kind="offline", message=OFFLINE_MESSAGE, at=now_iso())
+        except ClaudeFailed as e:
+            self._set(reel_id, status="failed", kind="error", message=str(e), at=now_iso())
+        except Exception as e:  # never let the thread die silently
+            self._set(reel_id, status="failed", kind="error", message=f"Generation crashed: {e!r}"[:300], at=now_iso())
+
+    def wait(self, reel_id: int, timeout: float = 5.0) -> None:
+        """For tests: block until the background generation for this reel ends."""
+        t = self.threads.get(reel_id)
+        if t:
+            t.join(timeout)
+
+    # ---- revise (inline)
+    def revise(self, reel_id: int, body) -> dict:
+        r = self.reels.row(reel_id)
+        if not isinstance(body, dict):
+            raise ApiError(400, "body must be a JSON object")
+        instruction = clean_text(body.get("instruction"), "instruction", INSTRUCTION_MAX).strip()
+        if not instruction:
+            raise ApiError(400, "instruction is required", "instruction")
+        if self.busy(reel_id):
+            raise ApiError(409, "wait for the script to finish generating")
+        # The client may send the text on screen, so an edit that has not autosaved yet is revised too.
+        if "text" in body:
+            self.reels.save_script(reel_id, {"text": body["text"]})
+        current = self.reels.script(reel_id)
+        if not current["text"].strip():
+            raise ApiError(400, "the script is empty, generate or write one first", "instruction")
+        prompt = script_prompt.build_revise_prompt(current["text"], instruction, r["brief"])
+        try:
+            text = self._run_validated(prompt)
+        except MacOffline as e:
+            raise ApiError(503, "Mac is offline") from e
+        except ClaudeFailed as e:
+            raise ApiError(502, str(e)) from e
+        previous_id = current["version"]["id"] if current["version"] else None
+        if text == current["text"]:
+            return {**current, "previous_version_id": previous_id, "unchanged": True}
+        self.reels.add_version(reel_id, text, "ai_edit", instruction[:300])
+        return {**self.reels.script(reel_id), "previous_version_id": previous_id, "unchanged": False}
+
+
+def send_to_script(ideas: Ideas, jobs: ScriptJobs, idea_id: int) -> dict:
+    """Create a reel from an idea, link both ways, mark the idea scripted and start generating."""
+    idea = ideas.get(idea_id)
+    if idea.get("reel_id"):
+        try:
+            return {"reel": jobs.reels.get(idea["reel_id"]), "idea": idea, "existing": True}
+        except ApiError:
+            pass  # the linked reel was deleted, make a new one
+    brief = idea["title"] + (f"\n\n{idea['note']}" if idea["note"] else "")
+    reel = jobs.reels.create({"title": idea["title"], "brief": brief[:BRIEF_MAX]}, idea_id=idea_id)
+    ideas.db.execute(
+        "UPDATE ideas SET reel_id=?, status='scripted', updated_at=? WHERE id=?", (reel["id"], now_iso(), idea_id)
+    )
+    jobs.start_generate(reel["id"])
+    return {"reel": jobs.reels.get(reel["id"]), "idea": ideas.get(idea_id), "existing": False}
+
+
 # --------------------------------------------------------------------------- HTTP
 
 class App:
     def __init__(self, db: Database, runner: Runner | None = None, timeout: float = GENERATE_TIMEOUT):
         self.db = db
         self.ideas = Ideas(db)
-        self.generator = Generator(self.ideas, runner or ssh_claude_runner(), timeout)
+        runner = runner or ssh_claude_runner()
+        self.generator = Generator(self.ideas, runner, timeout)
+        self.scripts = ScriptJobs(db, runner, timeout)
+        self.reels = self.scripts.reels
 
     def handle(self, method: str, path: str, body) -> tuple[int, object]:
         """Route an /api request. Returns (status, json payload)."""
@@ -426,6 +807,10 @@ class App:
                 if method == "POST":
                     return 201, self.generator.generate(body)
                 raise ApiError(405, f"{method} not allowed on /api/ideas/generate")
+            if len(parts) == 3 and parts[2] == "send-to-script" and parts[1].isdigit():
+                if method == "POST":
+                    return 201, send_to_script(self.ideas, self.scripts, int(parts[1]))
+                raise ApiError(405, f"{method} not allowed on {path}")
             if len(parts) == 2:
                 if not parts[1].isdigit():
                     raise ApiError(404, f"idea {parts[1]} not found")
@@ -438,6 +823,57 @@ class App:
                     self.ideas.delete(idea_id)
                     return 200, {"deleted": idea_id}
                 raise ApiError(405, f"{method} not allowed on /api/ideas/{idea_id}")
+        if parts[:1] == ["reels"]:
+            return self.handle_reels(method, path, parts[1:], body)
+        raise ApiError(404, f"no API route for {method} {path}")
+
+    def handle_reels(self, method: str, path: str, rest: list[str], body) -> tuple[int, object]:
+        def nope():
+            return ApiError(405, f"{method} not allowed on {path}")
+
+        if not rest:
+            if method == "GET":
+                return 200, {"reels": self.reels.list()}
+            if method == "POST":
+                return 201, self.reels.create(body)
+            raise nope()
+        if not rest[0].isdigit():
+            raise ApiError(404, f"reel {rest[0]} not found")
+        reel_id, sub = int(rest[0]), rest[1:]
+        if not sub:
+            if method == "GET":
+                return 200, self.reels.get(reel_id)
+            if method == "PATCH":
+                return 200, self.reels.update(reel_id, body)
+            if method == "DELETE":
+                self.reels.delete(reel_id)
+                return 200, {"deleted": reel_id}
+            raise nope()
+        if sub == ["duplicate"]:
+            if method == "POST":
+                return 201, self.reels.duplicate(reel_id)
+            raise nope()
+        if sub == ["script"]:
+            if method == "GET":
+                return 200, self.reels.script(reel_id)
+            if method == "PUT":
+                return 200, self.reels.save_script(reel_id, body)
+            raise nope()
+        if sub[:1] == ["script"] and len(sub) == 2:
+            action = sub[1]
+            if action == "versions" and method == "GET":
+                return 200, {"versions": self.reels.versions(reel_id)}
+            if action == "status" and method == "GET":
+                self.reels.row(reel_id)
+                return 200, self.scripts.status(reel_id)
+            if action == "restore" and method == "POST":
+                return 200, self.reels.restore(reel_id, body)
+            if action == "generate" and method == "POST":
+                return 202, self.scripts.start_generate(reel_id)
+            if action == "revise" and method == "POST":
+                return 200, self.scripts.revise(reel_id, body)
+            if action in ("versions", "status", "restore", "generate", "revise"):
+                raise nope()
         raise ApiError(404, f"no API route for {method} {path}")
 
 
@@ -490,6 +926,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_PATCH(self):
         self._api("PATCH") if self._is_api() else self.send_error(405)
+
+    def do_PUT(self):
+        self._api("PUT") if self._is_api() else self.send_error(405)
 
     def do_DELETE(self):
         self._api("DELETE") if self._is_api() else self.send_error(405)

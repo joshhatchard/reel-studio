@@ -64,7 +64,7 @@ export const NAV_GROUPS: NavGroup[] = [
         title: "Reels",
         url: "/reels",
         icon: FilmIcon,
-        description: "Make a reel stage by stage.",
+        description: "Every reel is a file. Open one to work on it stage by stage.",
       },
     ],
   },

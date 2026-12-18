@@ -36,6 +36,7 @@ export function useIdeas() {
       pinned: input.pinned ?? false,
       source: "manual",
       batch: null,
+      reel_id: null,
       created_at: ts,
       updated_at: ts,
     }
@@ -106,7 +107,12 @@ export function useIdeas() {
     setIdeas((cur) => [...added, ...(cur ?? [])])
   }, [])
 
-  return { ideas, error, load, create, update, remove, prepend }
+  /** Swaps in a server copy of one idea (after send to script). */
+  const replace = React.useCallback((idea: Idea) => {
+    setIdeas((cur) => (cur ?? []).map((i) => (i.id === idea.id ? idea : i)))
+  }, [])
+
+  return { ideas, error, load, create, update, remove, prepend, replace }
 }
 
 export type IdeasStore = ReturnType<typeof useIdeas>

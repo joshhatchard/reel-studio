@@ -1,4 +1,4 @@
-import { MoreHorizontalIcon, PinIcon, PinOffIcon, SparklesIcon, Trash2Icon } from "lucide-react"
+import { FilmIcon, MoreHorizontalIcon, PenLineIcon, PinIcon, PinOffIcon, SparklesIcon, Trash2Icon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -12,6 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { IDEA_STATUSES, type Idea, type IdeaStatus } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
@@ -22,6 +23,7 @@ export type CardActions = {
   onPin: (idea: Idea) => void
   onStatus: (idea: Idea, status: IdeaStatus) => void
   onDelete: (idea: Idea) => void
+  onSend: (idea: Idea) => void
 }
 
 export function StatusBadge({ status, className }: { status: IdeaStatus; className?: string }) {
@@ -83,7 +85,7 @@ export function IdeaCard({
       <div className="flex items-start gap-2">
         <p
           className={cn(
-            "min-w-0 flex-1 text-[0.925rem] leading-snug font-medium text-pretty break-words max-md:pr-16",
+            "min-w-0 flex-1 text-[0.925rem] leading-snug font-medium text-pretty break-words max-md:pr-24",
             idea.pinned && "pr-7",
             dropped && "text-muted-foreground line-through decoration-muted-foreground/40"
           )}
@@ -100,6 +102,25 @@ export function IdeaCard({
             "opacity-0 group-hover/idea:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 max-md:opacity-100"
           )}
         >
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={idea.reel_id ? "Open reel" : "Send to script"}
+                data-testid="send-to-script"
+                disabled={pending}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  actions.onSend(idea)
+                }}
+                className={cn("text-muted-foreground", idea.reel_id && "text-brand hover:text-brand")}
+              >
+                {idea.reel_id ? <FilmIcon /> : <PenLineIcon />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{idea.reel_id ? "Open reel" : "Send to script"}</TooltipContent>
+          </Tooltip>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -137,6 +158,10 @@ export function IdeaCard({
                 ))}
               </DropdownMenuRadioGroup>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => actions.onSend(idea)}>
+                {idea.reel_id ? <FilmIcon /> : <PenLineIcon />}
+                {idea.reel_id ? "Open reel" : "Send to script"}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => actions.onPin(idea)}>
                 {idea.pinned ? <PinOffIcon /> : <PinIcon />}
                 {idea.pinned ? "Unpin" : "Pin"}

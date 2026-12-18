@@ -1,5 +1,6 @@
 import * as React from "react"
 import { CloudOffIcon, LightbulbIcon, PlusIcon, RotateCwIcon, SearchXIcon, SparklesIcon } from "lucide-react"
+import { useNavigate } from "react-router"
 import { toast } from "sonner"
 
 import { GenerateDialog } from "@/components/ideas/generate-dialog"
@@ -33,7 +34,8 @@ const VIEW_KEY = "reel-engine-ideas-view"
 
 export function IdeasPage() {
   const store = useIdeas()
-  const { ideas, error, load, create, update, remove, prepend } = store
+  const { ideas, error, load, create, update, remove, prepend, replace } = store
+  const navigate = useNavigate()
   const isMobile = useIsMobile()
   const [view, setViewState] = React.useState<ViewMode>(() =>
     localStorage.getItem(VIEW_KEY) === "board" ? "board" : "list"
@@ -106,6 +108,29 @@ export function IdeasPage() {
     onPin: (i) => void update(i.id, { pinned: !i.pinned }),
     onStatus: (i, status) => void update(i.id, { status }),
     onDelete: (i) => setToDelete(i),
+    onSend: (i) => void sendToScript(i),
+  }
+
+  async function sendToScript(idea: Idea) {
+    if (idea.reel_id) {
+      navigate(`/reels/${idea.reel_id}/script`)
+      return
+    }
+    try {
+      const res = await api.sendToScript(idea.id)
+      replace(res.idea)
+      const url = `/reels/${res.reel.id}/script`
+      setOpenId(null)
+      if (!res.existing) {
+        toast.success("Sent to Reels", {
+          description: "The script is being written.",
+          action: { label: "Open reel", onClick: () => navigate(url) },
+        })
+      }
+      navigate(url)
+    } catch (e) {
+      toast.error("Could not send to script", { description: (e as Error).message })
+    }
   }
 
   async function addQuick(title: string, openDetails: boolean) {
@@ -226,7 +251,7 @@ export function IdeasPage() {
         </>
       )}
 
-      <IdeaEditor idea={openIdea} allTags={allTags} onClose={() => setOpenId(null)} onSave={update} onDelete={deleteIdea} />
+      <IdeaEditor idea={openIdea} allTags={allTags} onClose={() => setOpenId(null)} onSave={update} onDelete={deleteIdea} onSend={sendToScript} />
       <GenerateDialog open={genOpen} onOpenChange={setGenOpen} onGenerate={generate} />
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)}>

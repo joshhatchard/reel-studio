@@ -63,7 +63,7 @@ def test_db_created_with_migrations(tmp_path):
     db = serve.Database(tmp_path / "x" / "engine.db")
     assert (tmp_path / "x" / "engine.db").exists()
     names = [r["name"] for r in db.query("SELECT name FROM migrations")]
-    assert names == ["001_ideas"]
+    assert names == ["001_ideas", "002_reels"]
     serve.Database(tmp_path / "x" / "engine.db")  # second open does not re-run migrations
 
 
