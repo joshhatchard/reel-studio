@@ -1,5 +1,6 @@
 import { CheckCheckIcon, HouseIcon, LoaderIcon } from "lucide-react"
 
+import { InboxStatCard } from "@/components/ideas/inbox-stat-card"
 import { ComingSoon, PageContainer, PageHeader, PreviewLabel, Section } from "@/components/page"
 import { StatCardsSkeleton } from "@/components/skeletons"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -22,7 +23,10 @@ export function HomePage() {
 
       <Section>
         <PreviewLabel />
-        <StatCardsSkeleton labels={["Needs approval", "Rendering now", "Ideas in inbox", "Posted this week"]} />
+        <StatCardsSkeleton
+          labels={["Needs approval", "Rendering now", "Ideas in inbox", "Posted this week"]}
+          filled={{ "Ideas in inbox": <InboxStatCard /> }}
+        />
 
         <Card className="gap-0 pb-2">
           <CardHeader className="border-b pb-4">

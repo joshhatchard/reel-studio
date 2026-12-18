@@ -14,16 +14,31 @@ export function PageContainer({ className, ...props }: React.ComponentProps<"div
   )
 }
 
-export function PageHeader({ title, description }: { title: string; description: string }) {
+export function PageHeader({
+  title,
+  description,
+  badge = "Scaffold",
+  actions,
+}: {
+  title: string
+  description: string
+  badge?: React.ReactNode
+  actions?: React.ReactNode
+}) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2.5">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <Badge variant="secondary" className="font-normal">
-          Scaffold
-        </Badge>
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          {badge != null && (
+            <Badge variant="secondary" className="font-normal tabular-nums">
+              {badge}
+            </Badge>
+          )}
+        </div>
+        <p className="text-sm text-muted-foreground">{description}</p>
       </div>
-      <p className="text-sm text-muted-foreground">{description}</p>
+      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>
   )
 }

@@ -1,14 +1,26 @@
+import * as React from "react"
+
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 
 /** dashboard-01 SectionCards, with skeletons in place of numbers. */
-export function StatCardsSkeleton({ labels }: { labels: string[] }) {
+export function StatCardsSkeleton({
+  labels,
+  filled = {},
+}: {
+  labels: string[]
+  /** Real cards by label; every other label stays a skeleton. */
+  filled?: Record<string, React.ReactNode>
+}) {
   return (
     <div className="@container/cards">
       <div className="grid grid-cols-2 gap-3 @xl/cards:gap-4 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs @4xl/cards:grid-cols-4 dark:*:data-[slot=card]:bg-card">
-        {labels.map((label) => (
+        {labels.map((label) =>
+          filled[label] ? (
+            <React.Fragment key={label}>{filled[label]}</React.Fragment>
+          ) : (
           <Card key={label} className="@container/card gap-4">
             <CardHeader>
               <CardDescription>{label}</CardDescription>
@@ -22,7 +34,8 @@ export function StatCardsSkeleton({ labels }: { labels: string[] }) {
               <Skeleton className="h-3 w-2/5" />
             </CardFooter>
           </Card>
-        ))}
+          )
+        )}
       </div>
     </div>
   )
