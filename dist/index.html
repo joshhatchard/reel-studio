@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" class="dark" style="color-scheme: dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <title>Reel Engine</title>
+    <script>
+      // Apply the saved theme before first paint so there is no flash.
+      try {
+        var t = localStorage.getItem("reel-engine-theme") || "dark"
+        if (t === "system") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+        document.documentElement.className = t
+        document.documentElement.style.colorScheme = t
+      } catch (e) {}
+    </script>
+    <script type="module" crossorigin src="/assets/index-bnPlMKye.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-C5pQp9MV.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
