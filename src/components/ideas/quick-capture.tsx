@@ -46,7 +46,7 @@ export function QuickCapture({
         aria-label="Quick capture. Enter adds the idea, Command Enter adds it and opens details."
         className="text-[0.95rem]"
       />
-      <InputGroupAddon align="inline-end" className="hidden gap-2 text-xs text-muted-foreground sm:flex">
+      <InputGroupAddon align="inline-end" className="hidden gap-2 pr-4 text-xs text-muted-foreground sm:flex">
         {value.trim() ? (
           <>
             <KbdGroup className="font-sans">
