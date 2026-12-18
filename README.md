@@ -1,6 +1,6 @@
 # Reel Engine
 
-The shell around Reel Studio. This is a scaffold: every section is an empty state with a skeleton
+The shell for the reel tools. This is a scaffold: every section is an empty state with a skeleton
 preview of its future layout. There is no backend and no data. Grey blocks are placeholders, and so is "Mac: unknown".
 
 Stack: Vite, React 19, TypeScript, Tailwind CSS v4, shadcn/ui (radix-nova, blocks sidebar-07 and dashboard-01),
@@ -26,19 +26,6 @@ PORT=9000 python3 serve.py
 
 `serve.py` uses only the Python standard library, so dist/ can be copied anywhere with Python 3 and served.
 
-## Reel Studio
-
-The Reels stages (`/reels/:stage`) frame Reel Studio in an iframe. By default the URL is
-`<same protocol>//<same host>:8765/`. Override it at build time:
-
-```sh
-VITE_REELSTUDIO_URL=http://mini:8765/ npm run build
-```
-
-If nothing answers at that URL, the page shows a fallback card with Try again and Open in new tab.
-Reel Studio sends no X-Frame-Options or CSP frame-ancestors header, so it can be framed. Its token
-cookie is SameSite=Lax, which still works in the frame because ports 8766 and 8765 on one host count as the same site.
-Open Reel Studio once with `?token=` in a normal tab to sign in.
 
 ## Keys
 
@@ -58,6 +45,6 @@ and reports console errors and horizontal overflow. Run `npx playwright install 
 src/lib/nav.ts            sections, descriptions, reel stages (single source for sidebar, breadcrumb, palette)
 src/components/           app-sidebar, nav-main, nav-user, site-header, command-menu, theme, page parts, skeletons
 src/components/ui/        shadcn components, added with the CLI
-src/pages/                one empty state per section, reels.tsx frames Reel Studio
+src/pages/                one empty state per section, reels.tsx is an empty stage page
 serve.py                  static server for dist/
 ```

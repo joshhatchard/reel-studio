@@ -17,7 +17,7 @@ export function HomePage() {
       <ComingSoon
         icon={HouseIcon}
         title="Your dashboard"
-        line="Approvals and live renders from Reel Studio will show up here."
+        line="Approvals and live renders will show up here."
       />
 
       <Section>
